@@ -264,14 +264,29 @@ public struct SourceAudioSettings: Codable, Equatable, Hashable {
     public var syncOffsetMs: Int
     /// Mix tracks this source feeds (bit mask, track 1 = 1). Recording/streaming pick a track.
     public var tracks: UInt8
+    /// Pre-fader channel strip: Channel EQ, compressor, gate, limiter, gain, in this order.
+    public var inserts: AudioInsertChain
 
     public init(volumeDB: Double = 0, muted: Bool = false, monitoring: MonitoringMode = .off,
-                syncOffsetMs: Int = 0, tracks: UInt8 = 0b0011_1111) {
+                syncOffsetMs: Int = 0, tracks: UInt8 = 0b0011_1111,
+                inserts: AudioInsertChain = .empty) {
         self.volumeDB = volumeDB
         self.muted = muted
         self.monitoring = monitoring
         self.syncOffsetMs = syncOffsetMs
         self.tracks = tracks
+        self.inserts = inserts
+    }
+
+    /// Hand-written so collections saved before channel strips existed still load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        volumeDB = try c.decodeIfPresent(Double.self, forKey: .volumeDB) ?? 0
+        muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        monitoring = try c.decodeIfPresent(MonitoringMode.self, forKey: .monitoring) ?? .off
+        syncOffsetMs = try c.decodeIfPresent(Int.self, forKey: .syncOffsetMs) ?? 0
+        tracks = try c.decodeIfPresent(UInt8.self, forKey: .tracks) ?? 0b0011_1111
+        inserts = try c.decodeIfPresent(AudioInsertChain.self, forKey: .inserts) ?? .empty
     }
 
     public var linearGain: Float { muted ? 0 : AudioMath.linear(fromDB: volumeDB) }

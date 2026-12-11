@@ -295,11 +295,33 @@ public final class ChannelEQProcessor: AudioEffectProcessing {
     private var linear: LinearPhaseFilter?
     private var designedSettings: ChannelEQSettings?
 
+    // The analyser lives with the processor so the UI has one place to read from.
+    // The audio thread writes the snapshot under `analyzerLock`; the view reads it.
+    private let analyzerLock = NSLock()
+    private var analyzer: SpectrumAnalyzer?
+    private var analyzerDB: [Double] = []
+    private var analyzerPeakDB: [Double] = []
+    /// Fixed log-spaced frequency grid the snapshot is reported on.
+    public let analyzerGridHz: [Double]
+    private static let analyzerPoints = 192
+
     public init(settings: ChannelEQSettings = ChannelEQSettings(), sampleRate: Double = 48_000, channels: Int = 2) {
         self.settings = settings
         self.sampleRate = sampleRate
         self.channels = channels
+        let points = ChannelEQProcessor.analyzerPoints
+        let logLow = log10(20.0), logHigh = log10(min(20_000.0, sampleRate / 2))
+        analyzerGridHz = (0..<points).map { pow(10, logLow + (logHigh - logLow) * Double($0) / Double(points - 1)) }
         rebuild()
+    }
+
+    /// Latest analyser trace: dB per `analyzerGridHz` point, plus the peak-hold trace.
+    /// Returns nil until the analyser has run, or when it is switched off.
+    public func analyzerSnapshot() -> (db: [Double], peak: [Double])? {
+        analyzerLock.lock()
+        defer { analyzerLock.unlock() }
+        guard !analyzerDB.isEmpty else { return nil }
+        return (analyzerDB, analyzerPeakDB)
     }
 
     public var latencyFrames: Int { linear?.latencyFrames ?? 0 }
@@ -359,6 +381,25 @@ public final class ChannelEQProcessor: AudioEffectProcessing {
     public func process(planes: [UnsafeMutablePointer<Float>], frames: Int) {
         guard frames > 0, !planes.isEmpty else { return }
         if planes.count != channels { setChannels(planes.count) }
+        if settings.analyzer.enabled {
+            if analyzer == nil || analyzer?.fftSize != settings.analyzer.resolution.fftSize {
+                analyzer = SpectrumAnalyzer(fftSize: settings.analyzer.resolution.fftSize,
+                                           sampleRate: sampleRate,
+                                           decayDBPerSecond: settings.analyzer.decayDBPerSecond)
+            }
+            if settings.analyzer.mode == .pre { feedAnalyzer(planes: planes, frames: frames) }
+        } else if analyzer != nil {
+            analyzer = nil
+            analyzerLock.lock()
+            analyzerDB = []
+            analyzerPeakDB = []
+            analyzerLock.unlock()
+        }
+        defer {
+            if settings.analyzer.enabled, settings.analyzer.mode == .post {
+                feedAnalyzer(planes: planes, frames: frames)
+            }
+        }
         guard settings.enabled else { return }
 
         let gain = Float(pow(10, settings.outputGainDB / 20))
@@ -405,6 +446,24 @@ public final class ChannelEQProcessor: AudioEffectProcessing {
                 for f in 0..<frames { plane[f] *= gain }
             }
         }
+    }
+
+    private func feedAnalyzer(planes: [UnsafeMutablePointer<Float>], frames: Int) {
+        guard let analyzer else { return }
+        analyzer.decayDBPerSecond = settings.analyzer.decayDBPerSecond
+        analyzer.push(planes: planes, frames: frames)
+        let trace = analyzer.trace(points: ChannelEQProcessor.analyzerPoints,
+                                   from: analyzerGridHz.first ?? 20,
+                                   to: analyzerGridHz.last ?? 20_000)
+        let peaks = settings.analyzer.peakHold
+            ? analyzer.trace(points: ChannelEQProcessor.analyzerPoints,
+                             from: analyzerGridHz.first ?? 20,
+                             to: analyzerGridHz.last ?? 20_000, usePeakHold: true)
+            : []
+        analyzerLock.lock()
+        analyzerDB = trace.map { $0.dB + settings.analyzer.rangeOffsetDB }
+        analyzerPeakDB = peaks.map { $0.dB + settings.analyzer.rangeOffsetDB }
+        analyzerLock.unlock()
     }
 
     private func runChain(index: Int, plane: UnsafeMutablePointer<Float>, frames: Int) {

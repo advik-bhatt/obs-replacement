@@ -317,15 +317,30 @@ public struct GlobalAudioSettings: Codable, Equatable, Hashable {
     public var monitoringDeviceName: String?
     /// Peak meter fall rate in dB per second.
     public var meterDecayDBPerSecond: Double
+    /// Channel strip on the master bus, applied after the mix and before the soft clip.
+    public var masterInserts: AudioInsertChain
 
     public init(sampleRate: Double = 48_000, layout: AudioChannelLayout = .stereo,
                 monitoringDeviceUID: String? = nil, monitoringDeviceName: String? = nil,
-                meterDecayDBPerSecond: Double = 23.53) {
+                meterDecayDBPerSecond: Double = 23.53,
+                masterInserts: AudioInsertChain = .empty) {
         self.sampleRate = sampleRate
         self.layout = layout
         self.monitoringDeviceUID = monitoringDeviceUID
         self.monitoringDeviceName = monitoringDeviceName
         self.meterDecayDBPerSecond = meterDecayDBPerSecond
+        self.masterInserts = masterInserts
+    }
+
+    /// Hand-written so profiles saved before the master strip existed still load.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sampleRate = try c.decodeIfPresent(Double.self, forKey: .sampleRate) ?? 48_000
+        layout = try c.decodeIfPresent(AudioChannelLayout.self, forKey: .layout) ?? .stereo
+        monitoringDeviceUID = try c.decodeIfPresent(String.self, forKey: .monitoringDeviceUID)
+        monitoringDeviceName = try c.decodeIfPresent(String.self, forKey: .monitoringDeviceName)
+        meterDecayDBPerSecond = try c.decodeIfPresent(Double.self, forKey: .meterDecayDBPerSecond) ?? 23.53
+        masterInserts = try c.decodeIfPresent(AudioInsertChain.self, forKey: .masterInserts) ?? .empty
     }
 }
 
