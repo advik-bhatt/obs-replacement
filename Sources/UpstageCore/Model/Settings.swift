@@ -95,7 +95,7 @@ public struct VideoSettings: Codable, Equatable, Hashable {
     }
 }
 
-public enum VideoCodec: String, Codable, CaseIterable, Hashable {
+public enum VideoCodec: String, Codable, CaseIterable, Hashable, Sendable {
     case h264
     case hevc
     case proRes422
@@ -114,7 +114,7 @@ public enum VideoCodec: String, Codable, CaseIterable, Hashable {
     public var supportsStreaming: Bool { self == .h264 }
 }
 
-public enum ContainerFormat: String, Codable, CaseIterable, Hashable {
+public enum ContainerFormat: String, Codable, CaseIterable, Hashable, Sendable {
     case mp4
     case mov
 
@@ -127,7 +127,7 @@ public enum ContainerFormat: String, Codable, CaseIterable, Hashable {
     }
 }
 
-public enum RateControl: Codable, Equatable, Hashable {
+public enum RateControl: Codable, Equatable, Hashable, Sendable {
     /// Average bitrate in kbps.
     case bitrate(Int)
     /// Constant quality 0...1 (VideoToolbox quality key).
@@ -302,7 +302,7 @@ public struct StreamSettings: Codable, Equatable, Hashable {
     }
 }
 
-public enum AudioChannelLayout: String, Codable, CaseIterable, Hashable {
+public enum AudioChannelLayout: String, Codable, CaseIterable, Hashable, Sendable {
     case mono
     case stereo
 

@@ -490,18 +490,27 @@ final class AudioInsertChainTests: XCTestCase {
         XCTAssertNotNil(eqRef)
         chain.move(from: 0, to: 1)
         processor.update(chain: chain)
+        var buffers: [[Float]] = Array(repeating: [Float](repeating: 0, count: 480), count: 2)
+        processor.process(buffers: &buffers, frames: 480)
         XCTAssertEqual(chain.inserts.first?.id, compInsert.id)
+        XCTAssertEqual(processor.chain.inserts.first?.id, compInsert.id)
         XCTAssertTrue(processor.eqProcessor(forInsert: eqInsert.id) === eqRef)
     }
 
-    func testRemovedInsertIsTornDown() {
+    func testRemovedInsertIsTornDownAtTheNextBlock() {
         var chain = AudioInsertChain()
         let eqInsert = AudioInsert(settings: .channelEQ(ChannelEQSettings()))
         chain.inserts = [eqInsert]
         let processor = AudioInsertChainProcessor(chain: chain, sampleRate: fs, channels: 2)
         chain.inserts = []
         processor.update(chain: chain)
+        // Edits are parked for the audio thread, so the old processor lives until
+        // the next block adopts the new chain.
+        XCTAssertNotNil(processor.eqProcessor(forInsert: eqInsert.id))
+        var buffers: [[Float]] = Array(repeating: [Float](repeating: 0, count: 480), count: 2)
+        processor.process(buffers: &buffers, frames: 480)
         XCTAssertNil(processor.eqProcessor(forInsert: eqInsert.id))
+        XCTAssertTrue(processor.chain.isEmpty)
     }
 
     func testEveryEffectTypeSurvivesACodableRoundTrip() throws {
@@ -512,5 +521,57 @@ final class AudioInsertChainTests: XCTestCase {
         XCTAssertEqual(back, chain)
         XCTAssertEqual(back.inserts.count, AudioEffectKind.allCases.count)
         XCTAssertNotNil(back.firstChannelEQ)
+    }
+}
+
+final class InsertChainConcurrencyTests: XCTestCase {
+    /// The UI edits the chain while the audio thread processes it. The processor
+    /// parks edits and adopts them at a block boundary, so this must neither crash
+    /// nor produce anything but finite audio.
+    func testEditingTheChainWhileItRunsIsSafe() {
+        var chain = AudioInsertChain()
+        var eq = ChannelEQSettings()
+        eq.bands[3].enabled = true
+        let eqInsert = AudioInsert(settings: .channelEQ(eq))
+        chain.inserts = [eqInsert, AudioInsert(settings: .compressor(CompressorSettings()))]
+        let processor = AudioInsertChainProcessor(chain: chain, sampleRate: 48_000, channels: 2)
+
+        let audio = DispatchQueue(label: "test.audio")
+        let ui = DispatchQueue(label: "test.ui")
+        let blocks = 400
+        let done = expectation(description: "audio finished")
+        let edits = expectation(description: "edits finished")
+
+        audio.async {
+            var buffers: [[Float]] = Array(repeating: [Float](repeating: 0, count: 480), count: 2)
+            for b in 0..<blocks {
+                for c in 0..<2 {
+                    for f in 0..<480 {
+                        buffers[c][f] = Float(sin(Double(b * 480 + f) * 0.01)) * 0.5
+                    }
+                }
+                processor.process(buffers: &buffers, frames: 480)
+                for c in 0..<2 {
+                    for f in 0..<480 { XCTAssertTrue(buffers[c][f].isFinite) }
+                }
+            }
+            done.fulfill()
+        }
+        ui.async {
+            for i in 0..<blocks {
+                var edited = chain
+                var settings = eq
+                settings.bands[3].gainDB = Double(i % 24) - 12
+                settings.bands[3].frequency = 200 + Double(i % 1000)
+                edited[eqInsert.id] = AudioInsert(id: eqInsert.id, settings: .channelEQ(settings))
+                if i % 50 == 0 { _ = edited.add(.limiter) }
+                processor.update(chain: edited)
+                _ = processor.latencyFrames
+                _ = processor.reductionDB(forInsert: eqInsert.id)
+                _ = processor.isActive
+            }
+            edits.fulfill()
+        }
+        wait(for: [done, edits], timeout: 30)
     }
 }

@@ -148,11 +148,22 @@ public struct AudioInsertChain: Codable, Equatable, Hashable, Sendable {
 }
 
 /// Runs an `AudioInsertChain` in order over planar float audio.
+///
+/// The UI edits the chain while the audio thread is processing, so the two are
+/// kept apart: `update` only parks the new chain under a lock, and the audio
+/// thread adopts it at a block boundary. Everything the UI reads back (latency,
+/// gain reduction, the live EQ) is read under the same lock.
 public final class AudioInsertChainProcessor: AudioEffectProcessing {
-    public private(set) var chain: AudioInsertChain
+    public var chain: AudioInsertChain {
+        lock.lock(); defer { lock.unlock() }
+        return liveChain
+    }
     public let sampleRate: Double
     public private(set) var channels: Int
 
+    private let lock = NSLock()
+    private var liveChain: AudioInsertChain
+    private var pendingChain: AudioInsertChain?
     private var eqs: [UUID: ChannelEQProcessor] = [:]
     private var gains: [UUID: GainProcessor] = [:]
     private var compressors: [UUID: CompressorProcessor] = [:]
@@ -160,19 +171,25 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
     private var limiters: [UUID: LimiterProcessor] = [:]
 
     public init(chain: AudioInsertChain = .empty, sampleRate: Double = 48_000, channels: Int = 2) {
-        self.chain = chain
+        liveChain = chain
         self.sampleRate = sampleRate
         self.channels = channels
+        lock.lock()
         sync()
+        lock.unlock()
     }
 
     /// True when at least one insert is enabled, so callers can skip the work entirely.
-    public var isActive: Bool { chain.hasActiveInsert }
+    public var isActive: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return (pendingChain ?? liveChain).hasActiveInsert
+    }
 
     /// Total added latency of the enabled inserts, in frames.
     public var latencyFrames: Int {
+        lock.lock(); defer { lock.unlock() }
         var total = 0
-        for insert in chain.inserts where insert.enabled {
+        for insert in liveChain.inserts where insert.enabled {
             switch insert.settings {
             case .channelEQ: total += eqs[insert.id]?.latencyFrames ?? 0
             case .compressor: total += compressors[insert.id]?.latencyFrames ?? 0
@@ -183,13 +200,16 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
         return total
     }
 
+    /// Park a new chain; the audio thread picks it up on its next block.
     public func update(chain new: AudioInsertChain) {
-        guard new != chain else { return }
-        chain = new
-        sync()
+        lock.lock()
+        if new != (pendingChain ?? liveChain) { pendingChain = new }
+        lock.unlock()
     }
 
     public func setChannels(_ n: Int) {
+        lock.lock()
+        defer { lock.unlock() }
         guard n > 0, n != channels else { return }
         channels = n
         eqs.values.forEach { $0.setChannels(n) }
@@ -200,6 +220,8 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
     }
 
     public func reset() {
+        lock.lock()
+        defer { lock.unlock() }
         eqs.values.forEach { $0.reset() }
         compressors.values.forEach { $0.reset() }
         gates.values.forEach { $0.reset() }
@@ -208,6 +230,7 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
 
     /// Gain reduction of a dynamics insert in dB (0 when it is not reducing), for metering.
     public func reductionDB(forInsert id: UUID) -> Double? {
+        lock.lock(); defer { lock.unlock() }
         if let c = compressors[id] { return c.reductionDB }
         if let g = gates[id] { return g.reductionDB }
         if let l = limiters[id] { return l.reductionDB }
@@ -215,9 +238,15 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
     }
 
     /// The live EQ processor for an insert, so the UI can read its analyser and latency.
-    public func eqProcessor(forInsert id: UUID) -> ChannelEQProcessor? { eqs[id] }
+    /// The processor guards its own analyser snapshot, which is all the UI touches.
+    public func eqProcessor(forInsert id: UUID) -> ChannelEQProcessor? {
+        lock.lock(); defer { lock.unlock() }
+        return eqs[id]
+    }
 
+    /// Must be called with `lock` held.
     private func sync() {
+        let chain = liveChain
         var liveIDs = Set<UUID>()
         for insert in chain.inserts {
             liveIDs.insert(insert.id)
@@ -247,9 +276,24 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
     }
 
     public func process(planes: [UnsafeMutablePointer<Float>], frames: Int) {
-        guard frames > 0, !planes.isEmpty, chain.hasActiveInsert else { return }
-        if planes.count != channels { setChannels(planes.count) }
-        for insert in chain.inserts where insert.enabled {
+        guard frames > 0, !planes.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        if let pending = pendingChain {
+            liveChain = pending
+            pendingChain = nil
+            sync()
+        }
+        guard liveChain.hasActiveInsert else { return }
+        if planes.count != channels {
+            channels = planes.count
+            eqs.values.forEach { $0.setChannels(planes.count) }
+            compressors.removeAll()
+            gates.removeAll()
+            limiters.removeAll()
+            sync()
+        }
+        for insert in liveChain.inserts where insert.enabled {
             switch insert.settings {
             case .gain: gains[insert.id]?.process(planes: planes, frames: frames)
             case .channelEQ: eqs[insert.id]?.process(planes: planes, frames: frames)

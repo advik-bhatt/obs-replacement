@@ -43,7 +43,7 @@ public enum SourceKind: String, Codable, CaseIterable, Hashable {
 }
 
 /// How a source that is drawn larger than its native size gets upscaled.
-public enum UpscaleMode: String, Codable, CaseIterable, Hashable {
+public enum UpscaleMode: String, Codable, CaseIterable, Hashable, Sendable {
     /// MetalFX spatial upscaler when the GPU supports it, Lanczos otherwise.
     case auto
     case metalFX

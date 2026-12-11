@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ColorCorrectionFilter: Codable, Equatable, Hashable {
+public struct ColorCorrectionFilter: Codable, Equatable, Hashable, Sendable {
     /// -1...1 added to RGB.
     public var brightness: Double
     /// 0...4, 1 = unchanged.
@@ -24,7 +24,7 @@ public struct ColorCorrectionFilter: Codable, Equatable, Hashable {
     }
 }
 
-public struct ChromaKeyFilter: Codable, Equatable, Hashable {
+public struct ChromaKeyFilter: Codable, Equatable, Hashable, Sendable {
     public var keyColor: RGBA
     /// 0...1 how far from the key colour still counts as background.
     public var similarity: Double
@@ -42,24 +42,24 @@ public struct ChromaKeyFilter: Codable, Equatable, Hashable {
     }
 }
 
-public struct SharpenFilter: Codable, Equatable, Hashable {
+public struct SharpenFilter: Codable, Equatable, Hashable, Sendable {
     /// 0...1
     public var amount: Double
     public init(amount: Double = 0.3) { self.amount = amount }
 }
 
-public struct BlurFilter: Codable, Equatable, Hashable {
+public struct BlurFilter: Codable, Equatable, Hashable, Sendable {
     /// Pixels, 0...64
     public var radius: Double
     public init(radius: Double = 8) { self.radius = radius }
 }
 
-public struct CropPadFilter: Codable, Equatable, Hashable {
+public struct CropPadFilter: Codable, Equatable, Hashable, Sendable {
     public var crop: Crop
     public init(crop: Crop = .none) { self.crop = crop }
 }
 
-public struct LumaKeyFilter: Codable, Equatable, Hashable {
+public struct LumaKeyFilter: Codable, Equatable, Hashable, Sendable {
     public var lumaMin: Double
     public var lumaMax: Double
     public var smooth: Double
@@ -70,7 +70,7 @@ public struct LumaKeyFilter: Codable, Equatable, Hashable {
     }
 }
 
-public enum FilterType: Codable, Equatable, Hashable {
+public enum FilterType: Codable, Equatable, Hashable, Sendable {
     case colorCorrection(ColorCorrectionFilter)
     case chromaKey(ChromaKeyFilter)
     case lumaKey(LumaKeyFilter)
@@ -99,7 +99,7 @@ public enum FilterType: Codable, Equatable, Hashable {
     ]
 }
 
-public struct FilterDescriptor: Codable, Equatable, Hashable, Identifiable {
+public struct FilterDescriptor: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var enabled: Bool

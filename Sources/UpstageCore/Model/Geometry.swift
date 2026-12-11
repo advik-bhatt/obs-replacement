@@ -1,7 +1,7 @@
 import Foundation
 
 /// Integer pixel size. Used for canvas, output and source dimensions.
-public struct Size2D: Codable, Equatable, Hashable, CustomStringConvertible {
+public struct Size2D: Codable, Equatable, Hashable, CustomStringConvertible, Sendable {
     public var width: Int
     public var height: Int
 
@@ -31,7 +31,7 @@ public struct Size2D: Codable, Equatable, Hashable, CustomStringConvertible {
     }
 }
 
-public struct Vec2: Codable, Equatable, Hashable {
+public struct Vec2: Codable, Equatable, Hashable, Sendable {
     public var x: Double
     public var y: Double
 
@@ -53,7 +53,7 @@ public struct Vec2: Codable, Equatable, Hashable {
     public static func * (a: Vec2, s: Double) -> Vec2 { Vec2(a.x * s, a.y * s) }
 }
 
-public struct Rect2D: Codable, Equatable, Hashable {
+public struct Rect2D: Codable, Equatable, Hashable, Sendable {
     public var origin: Vec2
     public var size: Vec2
 
@@ -79,7 +79,7 @@ public struct Rect2D: Codable, Equatable, Hashable {
 }
 
 /// Source-space crop in pixels, applied before scaling and rotation.
-public struct Crop: Codable, Equatable, Hashable {
+public struct Crop: Codable, Equatable, Hashable, Sendable {
     public var left: Int
     public var top: Int
     public var right: Int
@@ -136,7 +136,7 @@ public enum Rotation: Int, Codable, CaseIterable, Hashable {
 
 /// How a scene item sits on the canvas. Position is the item's centre in canvas
 /// pixels, which keeps rotation and scaling about the centre trivial.
-public struct Transform: Codable, Equatable, Hashable {
+public struct Transform: Codable, Equatable, Hashable, Sendable {
     public var position: Vec2
     public var scale: Vec2
     /// Degrees, clockwise.
@@ -225,7 +225,7 @@ public struct Transform: Codable, Equatable, Hashable {
 }
 
 /// RGBA colour with components in 0...1.
-public struct RGBA: Codable, Equatable, Hashable {
+public struct RGBA: Codable, Equatable, Hashable, Sendable {
     public var r: Double
     public var g: Double
     public var b: Double

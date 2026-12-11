@@ -14,7 +14,7 @@ dependencies, Apple Silicon and Intel (universal binary). Requires macOS 14
 Sonoma or newer.
 
 > Status: alpha. v0.1.0 builds as a universal binary on GitHub's macOS
-> runner, the core is unit-tested (91 tests, Linux and macOS), and the app
+> runner, the core is unit-tested (92 tests, Linux and macOS), and the app
 > code has been through an adversarial review pass, but it has not yet been
 > run on real hardware (it was written from a Linux session). Expect
 > first-run bugs; file them as issues with the status line shown in the
@@ -203,7 +203,7 @@ Sources/Upstage/               macOS app
   Control/                     hotkeys, MIDI, obs-websocket server
   Post/                        offline renderer: decode, filter, EQ, encode
   App/, UI/                    AppState, persistence, SwiftUI (Channel EQ, strip, post)
-Tests/UpstageCoreTests/        91 tests
+Tests/UpstageCoreTests/        92 tests
 scripts/bundle.sh              .app + .dmg + icon, ad-hoc or Developer ID signing
 .github/workflows/build.yml    Linux core tests + macOS build, artifact, release on v* tags
 ```
