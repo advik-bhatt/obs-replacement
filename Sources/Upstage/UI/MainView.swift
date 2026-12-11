@@ -33,6 +33,7 @@ struct MainView: View {
         .sheet(item: sheetItem($state.propertiesSourceID)) { s in SourcePropertiesView(sourceID: s.id).environmentObject(state) }
         .sheet(item: sheetItem($state.filtersSourceID)) { s in FiltersView(sourceID: s.id).environmentObject(state) }
         .sheet(item: sheetItem($state.transformItemID)) { s in TransformView(itemID: s.id).environmentObject(state) }
+        .sheet(item: $state.stripTarget) { t in ChannelStripView(target: t).environmentObject(state) }
         .alert(item: $state.alert) { a in Alert(title: Text(a.title), message: Text(a.message)) }
     }
 

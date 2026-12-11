@@ -24,7 +24,11 @@ protocol AudioSink: AnyObject {
 final class MixerChannel {
     let sourceID: UUID
     let output: AudioSourceOutput
-    var audioSettings: SourceAudioSettings
+    var audioSettings: SourceAudioSettings {
+        didSet { strip.update(chain: audioSettings.inserts) }
+    }
+    /// Pre-fader channel strip (Channel EQ, dynamics, gain), run before the fader.
+    let strip: AudioInsertChainProcessor
     var meter: PeakMeter
     var inputMeter: PeakMeter
     /// Sync offset bookkeeping: the delay is inserted once per offset change, not re-gated every block.
@@ -34,10 +38,12 @@ final class MixerChannel {
     private(set) var planes: [UnsafeMutablePointer<Float>]
     private(set) var capacity: Int
 
-    init(sourceID: UUID, output: AudioSourceOutput, audioSettings: SourceAudioSettings, channels: Int, blockFrames: Int) {
+    init(sourceID: UUID, output: AudioSourceOutput, audioSettings: SourceAudioSettings,
+         channels: Int, blockFrames: Int, sampleRate: Double) {
         self.sourceID = sourceID
         self.output = output
         self.audioSettings = audioSettings
+        strip = AudioInsertChainProcessor(chain: audioSettings.inserts, sampleRate: sampleRate, channels: channels)
         meter = PeakMeter(channels: channels)
         inputMeter = PeakMeter(channels: channels)
         capacity = blockFrames
@@ -84,6 +90,8 @@ final class AudioMixer {
     private var channelsByID: [UUID: MixerChannel] = [:]
     private var sinks: [ObjectIdentifier: AudioSink] = [:]
     private var masterMeter: PeakMeter
+    /// Channel strip on the master bus, applied after the sum and before the soft clip.
+    private let masterStrip: AudioInsertChainProcessor
     private var startTime: Double = 0
     private var samplesProduced: Int64 = 0
     private var monitor: MonitorOutput?
@@ -96,6 +104,7 @@ final class AudioMixer {
 
     init() {
         masterMeter = PeakMeter(channels: 2)
+        masterStrip = AudioInsertChainProcessor(chain: .empty, sampleRate: 48_000, channels: 2)
     }
 
     /// Engine clock: seconds since `start()`.
@@ -130,7 +139,8 @@ final class AudioMixer {
 
     func addSource(_ id: UUID, output: AudioSourceOutput, audio: SourceAudioSettings) {
         lock.lock()
-        channelsByID[id] = MixerChannel(sourceID: id, output: output, audioSettings: audio, channels: channels, blockFrames: blockFrames)
+        channelsByID[id] = MixerChannel(sourceID: id, output: output, audioSettings: audio,
+                                        channels: channels, blockFrames: blockFrames, sampleRate: sampleRate)
         lock.unlock()
     }
 
@@ -144,6 +154,28 @@ final class AudioMixer {
         lock.lock()
         channelsByID[id]?.audioSettings = audio
         lock.unlock()
+    }
+
+    func setMasterInserts(_ chain: AudioInsertChain) {
+        lock.lock()
+        masterStrip.update(chain: chain)
+        lock.unlock()
+    }
+
+    /// The live channel strip for a source, or the master strip for nil. The UI reads
+    /// its EQ analyser and gain-reduction meters through this.
+    func stripProcessor(for sourceID: UUID?) -> AudioInsertChainProcessor? {
+        lock.lock(); defer { lock.unlock() }
+        guard let sourceID else { return masterStrip }
+        return channelsByID[sourceID]?.strip
+    }
+
+    /// Worst-case latency any enabled insert adds, in frames (linear-phase EQ, lookahead).
+    func insertLatencyFrames() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        var worst = masterStrip.latencyFrames
+        for ch in channelsByID.values { worst = max(worst, ch.strip.latencyFrames) }
+        return worst
     }
 
     /// Sources outside the program scene are silent (nil = everything active).
@@ -245,6 +277,9 @@ final class AudioMixer {
             for c in 0..<channels {
                 inPeaks[c] = AudioMath.peak(UnsafeBufferPointer(start: ch.planes[c], count: n))
             }
+            // Channel strip: inserts run on the raw source audio, before the fader,
+            // so what the EQ and the dynamics do is what every output hears.
+            ch.strip.process(planes: ch.planes, frames: n)
             let isActive = active?.contains(ch.sourceID) ?? true
             let gain: Float = isActive ? ch.audioSettings.linearGain : 0
             let mode = ch.audioSettings.monitoring
@@ -285,6 +320,7 @@ final class AudioMixer {
                 }
             }
         }
+        if masterStrip.isActive { masterStrip.process(buffers: &master, frames: n) }
         for c in 0..<channels {
             master[c].withUnsafeBufferPointer { masterPeaks[c] = AudioMath.peak($0) }
             // Soft clip the master so a hot mix does not wrap.

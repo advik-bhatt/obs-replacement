@@ -166,6 +166,9 @@ public final class AudioInsertChainProcessor: AudioEffectProcessing {
         sync()
     }
 
+    /// True when at least one insert is enabled, so callers can skip the work entirely.
+    public var isActive: Bool { chain.hasActiveInsert }
+
     /// Total added latency of the enabled inserts, in frames.
     public var latencyFrames: Int {
         var total = 0

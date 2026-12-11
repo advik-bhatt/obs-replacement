@@ -261,13 +261,21 @@ final class Renderer {
     // MARK: filters
 
     private func applyFilters(_ cb: MTLCommandBuffer, item: RenderItem, input: MTLTexture) -> MTLTexture {
+        applyFilters(cb, filters: item.filters, keyPrefix: "filter.\(item.sourceID.uuidString)", input: input)
+    }
+
+    /// Runs a filter chain over a texture and hands back the result. The live
+    /// compositor calls it per scene item; the post-production renderer calls it
+    /// with a decoded frame, so a recording gets exactly the same filters.
+    func applyFilters(_ cb: MTLCommandBuffer, filters: [FilterType], keyPrefix: String,
+                      input: MTLTexture) -> MTLTexture {
         var current = input
         var pass = 0
         let size = Renderer.size(of: input)
         let texel = SIMD2<Float>(1 / Float(size.width), 1 / Float(size.height))
-        for filter in item.filters {
+        for filter in filters {
             pass += 1
-            let key = "filter.\(item.sourceID.uuidString).\(pass)"
+            let key = "\(keyPrefix).\(pass)"
             guard let out = scratchTexture(key, size: size) else { continue }
             var u = FilterUniforms()
             u.texelSize = texel

@@ -48,6 +48,8 @@ struct UpstageApp: App {
                 Divider()
                 Button(state.studioMode ? "Disable Studio Mode" : "Enable Studio Mode") { state.toggleStudioMode() }
                 Button("Transition") { state.transition() }.disabled(!state.studioMode)
+                Divider()
+                PostMenuButtons().environmentObject(state)
             }
             CommandGroup(replacing: .help) {
                 Button("Upstage on GitHub") { NSWorkspace.shared.open(URL(string: "https://github.com/advik-bhatt/obs-replacement")!) }
@@ -58,6 +60,10 @@ struct UpstageApp: App {
                 }
                 Button("Open Settings Folder") { NSWorkspace.shared.open(state.store.root) }
             }
+        }
+        Window("Post-Production", id: "post") {
+            PostView()
+                .environmentObject(state)
         }
         Settings {
             SettingsView().environmentObject(state)
@@ -76,6 +82,26 @@ struct UpstageApp: App {
         if alert.runModal() == .alertFirstButtonReturn {
             done(field.stringValue.trimmingCharacters(in: .whitespaces))
         }
+    }
+}
+
+/// Menu entries that need `openWindow`, which only a view can reach.
+private struct PostMenuButtons: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Post-Production…") { openWindow(id: "post") }
+        Button("Post the Last Take") {
+            if let url = state.latestRecording() {
+                state.openPost(url: url)
+                openWindow(id: "post")
+            } else {
+                state.alert = AppAlert(title: "No recordings yet",
+                                       message: "Record something first, or open a file from the Post-Production window.")
+            }
+        }
+        Button("Master Channel Strip…") { state.stripTarget = .master }
     }
 }
 

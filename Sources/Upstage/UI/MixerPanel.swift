@@ -61,6 +61,12 @@ struct MixerStrip: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text(source.name).font(.caption.weight(.medium)).lineLimit(1)
+                Button(action: { state.stripTarget = .source(source.id) }) {
+                    Image(systemName: source.audio.inserts.hasActiveInsert ? "slider.horizontal.3" : "slider.horizontal.below.rectangle")
+                        .foregroundStyle(source.audio.inserts.hasActiveInsert ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Channel strip: Channel EQ, compressor, gate, limiter")
                 Spacer()
                 Text(String(format: "%.1f dB", source.audio.volumeDB)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -80,6 +86,7 @@ struct MixerStrip: View {
                     Divider()
                     Button("Properties…") { state.propertiesSourceID = source.id }
                     Button("Filters…") { state.filtersSourceID = source.id }
+                    Button("Channel Strip…") { state.stripTarget = .source(source.id) }
                     Menu("Sync Offset") {
                         ForEach([-200, -100, -50, 0, 50, 100, 200, 500], id: \.self) { ms in
                             Button("\(ms) ms\(source.audio.syncOffsetMs == ms ? " ✓" : "")") {
@@ -117,6 +124,12 @@ struct MasterStrip: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
                 Text("Master").font(.caption.weight(.semibold))
+                Button(action: { state.stripTarget = .master }) {
+                    Image(systemName: state.profile.audio.masterInserts.hasActiveInsert ? "slider.horizontal.3" : "slider.horizontal.below.rectangle")
+                        .foregroundStyle(state.profile.audio.masterInserts.hasActiveInsert ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Master channel strip")
                 Spacer()
                 Text(String(format: "%.1f dB", state.levels.master.peakDB.max() ?? -100)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }

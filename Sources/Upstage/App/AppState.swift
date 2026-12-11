@@ -61,6 +61,15 @@ final class AppState: ObservableObject {
     @Published var transformItemID: UUID?
     @Published var collectionNames: [String] = []
     @Published var profileNames: [String] = []
+    /// Channel strip sheet target: a source, or the master bus.
+    @Published var stripTarget: StripTarget?
+    /// Post-production window state.
+    @Published var postProject: PostProject?
+    @Published var postPhase: PostPhase = .idle
+    @Published var postPreview: CGImage?
+    @Published var postPreviewTime: Double = 0
+    var postRenderer: PostRenderer?
+    var postPreviewTask: Task<Void, Never>?
 
     private var suppressSync = false
     private var pendingFit: Set<UUID> = []
@@ -171,6 +180,9 @@ final class AppState: ObservableObject {
         }
         if force || old?.audio.monitoringDeviceUID != profile.audio.monitoringDeviceUID {
             engine.mixer.setMonitoringDevice(uid: profile.audio.monitoringDeviceUID)
+        }
+        if force || old?.audio.masterInserts != profile.audio.masterInserts {
+            engine.mixer.setMasterInserts(profile.audio.masterInserts)
         }
         if force || old?.replay != profile.replay {
             if profile.replay.enabled, !replayActive { startReplayBuffer() }
