@@ -52,6 +52,9 @@ jobs:
           codesign --verify --verbose=2 dist/Upstage.app
           file dist/Upstage.app/Contents/MacOS/Upstage
           otool -L dist/Upstage.app/Contents/MacOS/Upstage | head -40
+      - name: Self-test the built app (engine, encoders, post pass, SwiftUI layout)
+        run: |
+          dist/Upstage.app/Contents/MacOS/Upstage --selftest
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

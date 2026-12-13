@@ -22,8 +22,11 @@ Native macOS recording/streaming app (OBS replacement) in Swift. Read
 - CI (`.github/workflows/build.yml`): `core-linux` runs tests in a Swift
   container; `macos` runs tests, builds a universal bundle + DMG, uploads the
   `Upstage-macOS` artifact, and publishes a Release on `v*` tags.
-- There is no Mac in remote sessions: the macOS job IS the compiler. Push,
-  read the job log (GitHub Actions), fix, push again. Keep Swift 5 language
+- There is no Mac in remote sessions: the macOS job IS the compiler and the
+  test machine. It runs `Upstage --selftest` on the bundle it builds (Metal,
+  filters, recorder, post pass, encoders, mixer, SwiftUI layout), so a runtime
+  break shows up in CI rather than on a user's desk. Extend `SelfTest.swift`
+  whenever a new runtime surface lands. Push, read the job log, fix, push again. Keep Swift 5 language
   mode, macOS 14 deployment target, no third-party packages.
 - Releases: remote sessions cannot push tags (the git proxy refuses them).
   Bump `UpstageVersion.string` and `Resources/Info.plist`, push to main, then

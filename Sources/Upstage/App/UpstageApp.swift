@@ -2,7 +2,18 @@ import AppKit
 import SwiftUI
 import UpstageCore
 
+/// Entry point. `--selftest` runs the headless engine and UI checks instead of
+/// opening a window, so a machine with no one in front of it can verify a build.
 @main
+enum UpstageMain {
+    static func main() {
+        if CommandLine.arguments.contains("--selftest") {
+            exit(UpstageSelfTest.run())
+        }
+        UpstageApp.main()
+    }
+}
+
 struct UpstageApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var state = AppState()

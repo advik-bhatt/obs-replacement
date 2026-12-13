@@ -174,7 +174,18 @@ swift test                       # UpstageCore unit tests (also run on Linux)
 swift run Upstage                # debug run from the command line
 sh scripts/bundle.sh             # universal release build -> dist/Upstage.app + .dmg
 ARCHS=native sh scripts/bundle.sh   # current architecture only, faster
+dist/Upstage.app/Contents/MacOS/Upstage --selftest   # headless check, exits non-zero on failure
 ```
+
+`--selftest` opens no window and asks for no permission. It compiles the Metal
+shaders, composites a scene and reads the pixels back, runs every video filter,
+records a synthetic scene to a real file, probes it, renders a post pass over it
+with a Channel EQ in the chain, auditions the processed audio, drives both
+VideoToolbox encoders, runs a channel strip through the mixer, and lays out each
+window's SwiftUI view off-screen. CI runs it on the bundle it just built, so a
+machine with nobody in front of it can tell a working build from one that only
+compiles. Screen, camera and microphone capture are not covered: macOS gates
+those on permissions a person has to grant.
 
 Xcode: *File > Open* the folder (it is a Swift package); run the `Upstage`
 scheme. `swift build` compiles the Metal shaders at runtime from source
