@@ -107,6 +107,23 @@ enum UpstageSelfTest {
     private static var device: MTLDevice?
     private static var renderer: Renderer?
 
+    /// Each phase runs in its own process, so each one needs its own renderer.
+    @discardableResult
+    private static func ensureRenderer() -> Bool {
+        if renderer != nil { return true }
+        guard let d = MTLCreateSystemDefaultDevice() else { return false }
+        device = d
+        renderer = try? Renderer(device: d)
+        return renderer != nil
+    }
+
+    /// A transform that lands an item of `size` over the whole canvas: the model
+    /// matrix centres the quad on `position`, so the centre of the canvas is the
+    /// identity placement, not the origin.
+    private static func centred(in canvas: Size2D) -> Transform {
+        Transform(position: Vec2(Double(canvas.width) / 2, Double(canvas.height) / 2))
+    }
+
     private static func metalChecks() {
         print("\nMetal")
         check("Metal device") {
@@ -129,7 +146,7 @@ enum UpstageSelfTest {
             let item = RenderItem(sourceID: UUID(), texture: nil,
                                   solidColor: RGBA(r: 1, g: 0, b: 0, a: 1),
                                   displayedSize: canvas, quarterTurns: 0, mirror: false,
-                                  transform: Transform(), filters: [], upscale: .auto)
+                                  transform: centred(in: canvas), filters: [], upscale: .auto)
             guard let cb = renderer.commandQueue.makeCommandBuffer() else { throw Failure("no command buffer") }
             renderer.render(cb, scene: RenderScene(items: [item], canvasSize: canvas), into: target)
             cb.commit()
@@ -151,12 +168,20 @@ enum UpstageSelfTest {
                 let item = RenderItem(sourceID: UUID(), texture: nil,
                                       solidColor: RGBA(r: 0.2, g: 0.6, b: 0.4, a: 1),
                                       displayedSize: size, quarterTurns: 0, mirror: false,
-                                      transform: Transform(), filters: [filter], upscale: .auto)
+                                      transform: centred(in: size), filters: [filter], upscale: .auto)
                 guard let cb = renderer.commandQueue.makeCommandBuffer() else { throw Failure("no command buffer") }
                 renderer.render(cb, scene: RenderScene(items: [item], canvasSize: size), into: target)
                 cb.commit()
                 cb.waitUntilCompleted()
                 if let e = cb.error { throw Failure("\(filter.displayName): \(e)") }
+                // Keys and crops can legitimately erase the frame; the rest must draw.
+                switch filter {
+                case .chromaKey, .lumaKey, .cropPad: break
+                default:
+                    let px = try readPixel(target, x: size.width / 2, y: size.height / 2, renderer: renderer)
+                    try expect(px.0 > 8 || px.1 > 8 || px.2 > 8,
+                               "\(filter.displayName) left the centre pixel at bgra \(px)")
+                }
             }
         }
 
@@ -221,7 +246,7 @@ enum UpstageSelfTest {
 
     private static func recordingChecks() -> URL? {
         print("\nRecording")
-        guard let device, let renderer else { skip("recording", "no renderer"); return nil }
+        guard ensureRenderer(), let device, let renderer else { skip("recording", "no renderer"); return nil }
 
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("upstage-selftest-\(UUID().uuidString)", isDirectory: true)
@@ -247,7 +272,7 @@ enum UpstageSelfTest {
                 let item = RenderItem(sourceID: UUID(), texture: nil,
                                       solidColor: RGBA(r: shade, g: 0.3, b: 1 - shade, a: 1),
                                       displayedSize: size, quarterTurns: 0, mirror: false,
-                                      transform: Transform(), filters: [], upscale: .auto)
+                                      transform: centred(in: size), filters: [], upscale: .auto)
                 guard let cb = renderer.commandQueue.makeCommandBuffer() else { throw Failure("no command buffer") }
                 renderer.render(cb, scene: RenderScene(items: [item], canvasSize: size), into: dst.0)
                 cb.commit()
@@ -312,7 +337,7 @@ enum UpstageSelfTest {
 
     private static func postChecks(_ source: URL?) {
         print("\nPost-production")
-        guard let device else { skip("post", "no Metal device"); return }
+        guard ensureRenderer(), let device else { skip("post", "no Metal device"); return }
         guard let source else { skip("post", "nothing was recorded to work on"); return }
 
         var project: PostProject?
@@ -386,7 +411,7 @@ enum UpstageSelfTest {
 
     private static func encoderChecks() {
         print("\nEncoders")
-        guard let device, let renderer else { skip("encoders", "no renderer"); return }
+        guard ensureRenderer(), let device, let renderer else { skip("encoders", "no renderer"); return }
         for codec in [VideoCodec.h264, .hevc] {
             check("VideoToolbox \(codec)") {
                 let size = Size2D(width: 640, height: 360)
