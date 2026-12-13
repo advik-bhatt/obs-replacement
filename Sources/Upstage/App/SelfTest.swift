@@ -136,7 +136,7 @@ enum UpstageSelfTest {
             cb.waitUntilCompleted()
             if let e = cb.error { throw Failure("command buffer: \(e)") }
 
-            let centre = try readPixel(target, x: canvas.width / 2, y: canvas.height / 2)
+            let centre = try readPixel(target, x: canvas.width / 2, y: canvas.height / 2, renderer: renderer)
             // BGRA8Unorm: red source means b=0, g=0, r=255.
             try expect(centre.2 > 200 && centre.1 < 60 && centre.0 < 60,
                        "centre pixel is bgra \(centre), expected red")
@@ -183,10 +183,35 @@ enum UpstageSelfTest {
         }
     }
 
-    private static func readPixel(_ texture: MTLTexture, x: Int, y: Int) throws -> (UInt8, UInt8, UInt8, UInt8) {
+    /// The compositor's textures live in private storage, which the CPU cannot
+    /// read at all — `getBytes` on one segfaults. Blit the frame into a shared
+    /// texture first, then read that.
+    private static func readPixel(_ texture: MTLTexture, x: Int, y: Int,
+                                  renderer: Renderer) throws -> (UInt8, UInt8, UInt8, UInt8) {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: texture.pixelFormat,
+                                                         width: texture.width,
+                                                         height: texture.height,
+                                                         mipmapped: false)
+        d.usage = [.shaderRead]
+        d.storageMode = .shared
+        guard let staging = renderer.device.makeTexture(descriptor: d) else {
+            throw Failure("could not make a readback texture")
+        }
+        guard let cb = renderer.commandQueue.makeCommandBuffer(),
+              let blit = cb.makeBlitCommandEncoder() else { throw Failure("no blit encoder") }
+        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0,
+                  sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                  sourceSize: MTLSize(width: texture.width, height: texture.height, depth: 1),
+                  to: staging, destinationSlice: 0, destinationLevel: 0,
+                  destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.endEncoding()
+        cb.commit()
+        cb.waitUntilCompleted()
+        if let e = cb.error { throw Failure("readback: \(e)") }
+
         var px = [UInt8](repeating: 0, count: 4)
         px.withUnsafeMutableBytes { raw in
-            texture.getBytes(raw.baseAddress!, bytesPerRow: 4,
+            staging.getBytes(raw.baseAddress!, bytesPerRow: 4,
                              from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
         }
         return (px[0], px[1], px[2], px[3])
@@ -413,7 +438,7 @@ enum UpstageSelfTest {
             settings.inserts[eqInsert.id]?.settings = .channelEQ(eq)
             _ = settings.inserts.add(.compressor)
             let id = UUID()
-            mixer.updateSource(id, audio: settings)
+            mixer.addSource(id, output: AudioSourceOutput(), audio: settings)
             guard let strip = mixer.stripProcessor(for: id) else { throw Failure("no strip for the source") }
             var left = [Float](repeating: 0, count: 480)
             var right = [Float](repeating: 0, count: 480)
