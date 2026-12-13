@@ -282,7 +282,8 @@ enum UpstageSelfTest {
             eq.enabled = true
             eq.bands[3].enabled = true
             eq.bands[3].gainDB = -6
-            p.audioChain.add(AudioInsert(settings: .channelEQ(eq)))
+            let eqInsert = p.audioChain.add(.channelEQ)
+            p.audioChain[eqInsert.id]?.settings = .channelEQ(eq)
             p.masterGainDB = -3
             project = p
         }
@@ -386,8 +387,9 @@ enum UpstageSelfTest {
             var eq = ChannelEQSettings()
             eq.enabled = true
             eq.bands[0].enabled = true
-            settings.inserts.add(AudioInsert(settings: .channelEQ(eq)))
-            settings.inserts.add(AudioInsert(settings: .compressor(CompressorSettings())))
+            let eqInsert = settings.inserts.add(.channelEQ)
+            settings.inserts[eqInsert.id]?.settings = .channelEQ(eq)
+            _ = settings.inserts.add(.compressor)
             let id = UUID()
             mixer.updateSource(id, audio: settings)
             guard let strip = mixer.stripProcessor(for: id) else { throw Failure("no strip for the source") }
