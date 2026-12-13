@@ -14,11 +14,15 @@ dependencies, Apple Silicon and Intel (universal binary). Requires macOS 14
 Sonoma or newer.
 
 > Status: alpha. v0.1.0 builds as a universal binary on GitHub's macOS
-> runner, the core is unit-tested (92 tests, Linux and macOS), and the app
-> code has been through an adversarial review pass, but it has not yet been
-> run on real hardware (it was written from a Linux session). Expect
-> first-run bugs; file them as issues with the status line shown in the
-> Sources panel.
+> runner, the core is unit-tested (92 tests, Linux and macOS), and every CI
+> build now *runs* on a Mac: the headless `--selftest` pass (27 checks) brings
+> up Metal, composites a frame and reads the pixels back, records an MP4,
+> renders a post pass over it, drives both VideoToolbox encoders, runs a
+> channel strip, and lays out every window. What no machine has exercised yet
+> is capture and devices — screen, camera, microphone and the stream output —
+> because macOS gates those on permissions that only a person can grant, and
+> because no human has sat in front of this app. Expect first-run bugs there;
+> file them as issues with the status line shown in the Sources panel.
 
 ## Download
 
