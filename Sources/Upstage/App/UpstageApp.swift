@@ -7,7 +7,7 @@ import UpstageCore
 @main
 enum UpstageMain {
     static func main() {
-        if CommandLine.arguments.contains("--selftest") {
+        if CommandLine.arguments.contains(where: { $0 == "--selftest" || $0.hasPrefix("--selftest=") }) {
             exit(UpstageSelfTest.run())
         }
         UpstageApp.main()

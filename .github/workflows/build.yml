@@ -53,9 +53,40 @@ jobs:
           file dist/Upstage.app/Contents/MacOS/Upstage
           otool -L dist/Upstage.app/Contents/MacOS/Upstage | head -40
       - name: Self-test the built app (engine, encoders, post pass, SwiftUI layout)
+        id: selftest
         run: |
-          dist/Upstage.app/Contents/MacOS/Upstage --selftest
+          bin=dist/Upstage.app/Contents/MacOS/Upstage
+          rc=0
+          # One process per phase, so a crash in one still lets the rest report.
+          for phase in metal recording post encoders audio ui; do
+            echo "::group::self-test $phase"
+            if "$bin" --selftest=$phase; then
+              echo "phase $phase ok"
+            else
+              status=$?
+              echo "::error::self-test phase $phase exited $status"
+              rc=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $rc
+      - name: Crash reports (only when the self-test failed)
+        if: failure() && steps.selftest.outcome == 'failure'
+        run: |
+          sleep 5
+          for d in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
+            [ -d "$d" ] || continue
+            for f in "$d"/Upstage*; do
+              [ -e "$f" ] || continue
+              echo "::group::$f"
+              head -120 "$f"
+              echo "::endgroup::"
+            done
+          done
       - name: Upload artifacts
+        # Upload even when a self-test phase failed: the build is still worth
+        # having by hand, and the failure is reported above.
+        if: always() && hashFiles('dist/*.dmg') != ''
         uses: actions/upload-artifact@v4
         with:
           name: Upstage-macOS

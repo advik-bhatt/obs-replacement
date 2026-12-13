@@ -24,6 +24,10 @@ enum UpstageSelfTest {
     private static var passes = 0
 
     static func run() -> Int32 {
+        // CI pipes stdout, so Swift buffers it and a crash takes the whole log
+        // with it. Unbuffered output means the last line printed is the line
+        // that died.
+        setvbuf(stdout, nil, _IONBF, 0)
         print("Upstage \(UpstageVersion.string) self-test")
         print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
@@ -31,18 +35,36 @@ enum UpstageSelfTest {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
-        metalChecks()
-        let recorded = recordingChecks()
-        postChecks(recorded)
-        encoderChecks()
-        audioChecks()
-        uiChecks()
+        // Each phase can be run on its own, so a crash can be bisected from CI
+        // without a Mac: --selftest=metal,recording and so on.
+        let only = phasesRequested()
+        if only.contains("metal") { metalChecks() }
+        var recorded: URL?
+        if only.contains("recording") { recorded = recordingChecks() }
+        if only.contains("post") { postChecks(recorded) }
+        if only.contains("encoders") { encoderChecks() }
+        if only.contains("audio") { audioChecks() }
+        if only.contains("ui") { uiChecks() }
 
         print("")
         print("passed \(passes), failed \(failures.count), skipped \(skips.count)")
         for s in skips { print("  skip: \(s)") }
         for f in failures { print("  FAIL: \(f)") }
         return failures.isEmpty ? 0 : 1
+    }
+
+    private static let allPhases = ["metal", "recording", "post", "encoders", "audio", "ui"]
+
+    /// `--selftest` runs everything; `--selftest=metal,ui` runs only those phases.
+    private static func phasesRequested() -> Set<String> {
+        for arg in CommandLine.arguments where arg.hasPrefix("--selftest=") {
+            let names = arg.dropFirst("--selftest=".count)
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            if !names.isEmpty { return Set(names) }
+        }
+        return Set(allPhases)
     }
 
     // MARK: harness
