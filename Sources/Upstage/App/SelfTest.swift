@@ -265,8 +265,17 @@ enum UpstageSelfTest {
             let cache = TextureCache(device: device)
             let frames = 30
             for i in 0..<frames {
-                guard let pb = pool.makeBuffer(), let dst = cache.texture(from: pb) else {
-                    throw Failure("no destination texture for frame \(i)")
+                // The pool caps how many buffers can be outstanding, and the writer
+                // holds each frame until it has consumed it. A real engine paces
+                // itself at the frame rate; this loop has to wait for a buffer
+                // rather than demand one, or it exhausts the pool in a burst.
+                var buffer: CVPixelBuffer?
+                for _ in 0..<200 {
+                    if let pb = pool.makeBuffer() { buffer = pb; break }
+                    usleep(5_000)
+                }
+                guard let pb = buffer, let dst = cache.texture(from: pb) else {
+                    throw Failure("no destination texture for frame \(i) after waiting for the pool")
                 }
                 let shade = Double(i) / Double(frames)
                 let item = RenderItem(sourceID: UUID(), texture: nil,
@@ -291,6 +300,9 @@ enum UpstageSelfTest {
                                                       sampleRate: 48_000,
                                                       timestamp: Double(i) / 30,
                                                       trackMask: 1))
+                // Roughly real time, so the writer is not asked to swallow a
+                // second of video in a few milliseconds.
+                usleep(8_000)
             }
 
             let done = DispatchSemaphore(value: 0)
