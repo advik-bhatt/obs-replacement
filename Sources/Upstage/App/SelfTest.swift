@@ -41,7 +41,8 @@ enum UpstageSelfTest {
         if only.contains("metal") { metalChecks() }
         var recorded: URL?
         if only.contains("recording") { recorded = recordingChecks() }
-        if only.contains("post") { postChecks(recorded) }
+        // Post needs a file to work on; in its own process it records one first.
+        if only.contains("post") { postChecks(recorded ?? recordingChecks()) }
         if only.contains("encoders") { encoderChecks() }
         if only.contains("audio") { audioChecks() }
         if only.contains("ui") { uiChecks() }
@@ -197,6 +198,29 @@ enum UpstageSelfTest {
             cb.commit()
             cb.waitUntilCompleted()
             if let e = cb.error { throw Failure("command buffer: \(e)") }
+        }
+
+        for mode in [UpscaleMode.auto, .metalFX, .lanczos, .off] {
+            check("scale a source up with \(mode.rawValue)") {
+                let canvas = Size2D(width: 640, height: 360)
+                let source = Size2D(width: 160, height: 90)
+                guard let target = renderer.makeTexture(size: canvas, label: "selftest.upscale") else {
+                    throw Failure("no target")
+                }
+                let item = RenderItem(sourceID: UUID(), texture: nil,
+                                      solidColor: RGBA(r: 0.1, g: 0.8, b: 0.3, a: 1),
+                                      displayedSize: source, quarterTurns: 0, mirror: false,
+                                      transform: Transform(position: Vec2(320, 180),
+                                                           scale: Vec2(4, 4)),
+                                      filters: [], upscale: mode)
+                guard let cb = renderer.commandQueue.makeCommandBuffer() else { throw Failure("no command buffer") }
+                renderer.render(cb, scene: RenderScene(items: [item], canvasSize: canvas), into: target)
+                cb.commit()
+                cb.waitUntilCompleted()
+                if let e = cb.error { throw Failure("\(mode.rawValue): \(e)") }
+                let px = try readPixel(target, x: canvas.width / 2, y: canvas.height / 2, renderer: renderer)
+                try expect(px.1 > 8, "\(mode.rawValue) left the centre pixel at bgra \(px)")
+            }
         }
 
         check("pixel buffer pool and Metal texture cache") {
