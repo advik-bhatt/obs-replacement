@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreGraphics
 import Foundation
 import UpstageCore
@@ -266,6 +267,37 @@ extension AppState {
         postRenderer?.cancel()
         postRenderer = nil
         postPhase = .idle
+    }
+
+    /// Render ~12 s of the processed audio from the playhead and play it, so the
+    /// chain can be heard before a full render. Uses the render path, not a second one.
+    func auditionPostAudio(seconds: Double = 12) {
+        guard let project = postProject, project.media.hasAudio else { return }
+        stopPostAudition()
+        let renderer = PostRenderer()
+        postAuditionRenderer = renderer
+        postAuditioning = true
+        let start = max(project.startTime, min(postPreviewTime, project.endTime))
+        Task { @MainActor in
+            do {
+                let url = try await renderer.auditionAudio(project: project, from: start, seconds: seconds)
+                let player = try AVAudioPlayer(contentsOf: url)
+                player.play()
+                postAuditionPlayer = player
+            } catch {
+                alert = AppAlert(title: "Could not preview the audio", message: error.localizedDescription)
+                postAuditioning = false
+            }
+            postAuditionRenderer = nil
+        }
+    }
+
+    func stopPostAudition() {
+        postAuditionRenderer?.cancel()
+        postAuditionRenderer = nil
+        postAuditionPlayer?.stop()
+        postAuditionPlayer = nil
+        postAuditioning = false
     }
 
     /// Copy a source's live channel strip into the post pass, which is the usual

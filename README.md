@@ -138,9 +138,11 @@ opens a recording and re-renders it with work applied to both tracks:
   source), frame-rate reduction, container, codec, bitrate and audio bitrate.
 
 Render writes a new file beside the source (or anywhere), with progress and
-cancel; the original is never touched. The preview scrubs as filtered stills —
-real-time playback of the processed audio and video in the post window is not
-implemented yet.
+cancel; the original is never touched. The preview scrubs as filtered stills, and
+*Hear 12 s* on the Audio tab renders twelve seconds from the playhead through the
+chain and plays it, so a pass can be heard before it is committed. Continuous
+real-time playback of the processed video in the post window is not implemented
+yet.
 
 **Control surfaces.**
 - Global hotkeys (Carbon, work in any app) for stream/record/replay/studio

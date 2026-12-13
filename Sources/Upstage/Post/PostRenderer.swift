@@ -267,7 +267,11 @@ final class PostRenderer {
         var videoDone = videoOutput == nil
         var audioDone = audioOutput == nil
         var nextVideoOutputTime = 0.0
-        let frameInterval = targetFPS > 0 ? 1 / targetFPS : 0
+        // Only thin frames when the target really is lower than the source: a variable
+        // frame rate recording jitters, and gating at the source rate would drop frames
+        // that arrived a hair early.
+        let thinningFrames = project.output.frameRate != nil && targetFPS < sourceFPS - 0.01
+        let frameInterval = thinningFrames && targetFPS > 0 ? 1 / targetFPS : 0
         var lastProgress = 0.0
 
         while !videoDone || !audioDone {
@@ -442,6 +446,110 @@ final class PostRenderer {
         }
         framesWritten += Int64(count)
         return out
+    }
+
+    // MARK: audition
+
+    /// Render a short slice of the processed audio to a temporary m4a so the pass
+    /// can be heard before committing to a full render. Same DSP as the render.
+    func auditionAudio(project: PostProject, from start: Double, seconds: Double) async throws -> URL {
+        let source = URL(fileURLWithPath: project.sourcePath)
+        let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        guard let track = audioTracks.first else { throw PostRenderError.noTracks }
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("upstage-audition-\(UUID().uuidString).m4a")
+
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                do {
+                    try runAudition(project: project, asset: asset, track: track, start: start,
+                                    seconds: seconds, outputURL: outputURL)
+                    continuation.resume(returning: outputURL)
+                } catch {
+                    try? FileManager.default.removeItem(at: outputURL)
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func runAudition(project: PostProject, asset: AVURLAsset, track: AVAssetTrack,
+                             start: Double, seconds: Double, outputURL: URL) throws {
+        let sampleRate = 48_000.0
+        let channels = 2
+        let reader: AVAssetReader
+        do { reader = try AVAssetReader(asset: asset) } catch { throw PostRenderError.reader("\(error)") }
+        let begin = max(0, min(start, max(0, project.media.duration - 0.1)))
+        reader.timeRange = CMTimeRange(start: CMTime(seconds: begin, preferredTimescale: 90_000),
+                                       duration: CMTime(seconds: max(0.5, seconds), preferredTimescale: 90_000))
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: channels,
+        ])
+        guard reader.canAdd(output) else { throw PostRenderError.reader("cannot read the audio track") }
+        reader.add(output)
+
+        let writer: AVAssetWriter
+        do { writer = try AVAssetWriter(outputURL: outputURL, fileType: .m4a) }
+        catch { throw PostRenderError.writer("\(error)") }
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: channels,
+            AVEncoderBitRateKey: 256_000,
+        ])
+        input.expectsMediaDataInRealTime = false
+        guard writer.canAdd(input) else { throw PostRenderError.writer("cannot add the audio track") }
+        writer.add(input)
+
+        var asbd = AudioStreamBasicDescription(mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM,
+                                               mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+                                               mBytesPerPacket: UInt32(4 * channels), mFramesPerPacket: 1,
+                                               mBytesPerFrame: UInt32(4 * channels),
+                                               mChannelsPerFrame: UInt32(channels), mBitsPerChannel: 32,
+                                               mReserved: 0)
+        var format: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: kCFAllocatorDefault, asbd: &asbd, layoutSize: 0, layout: nil,
+                                       magicCookieSize: 0, magicCookie: nil, extensions: nil,
+                                       formatDescriptionOut: &format)
+        guard let format else { throw PostRenderError.writer("could not describe the audio format") }
+        guard writer.startWriting(), reader.startReading() else {
+            throw PostRenderError.writer(writer.error?.localizedDescription ?? "could not start")
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        let strip = AudioInsertChainProcessor(chain: project.audioChain, sampleRate: sampleRate, channels: channels)
+        let masterGain = Float(pow(10, project.masterGainDB / 20))
+        var framesWritten: Int64 = 0
+        var done = false
+        while !done {
+            if isCancelled { reader.cancelReading(); writer.cancelWriting(); throw PostRenderError.cancelled }
+            guard input.isReadyForMoreMediaData else { continue }
+            if let sample = output.copyNextSampleBuffer() {
+                if let processed = Self.processAudio(sample: sample, strip: strip, masterGain: masterGain,
+                                                    channels: channels, sampleRate: sampleRate,
+                                                    format: format, framesWritten: &framesWritten) {
+                    if !input.append(processed) {
+                        throw PostRenderError.writer(writer.error?.localizedDescription ?? "appending audio failed")
+                    }
+                }
+            } else {
+                input.markAsFinished()
+                done = true
+            }
+        }
+        let semaphore = DispatchSemaphore(value: 0)
+        writer.finishWriting { semaphore.signal() }
+        semaphore.wait()
+        if writer.status == .failed {
+            throw PostRenderError.writer(writer.error?.localizedDescription ?? "finishWriting failed")
+        }
     }
 
     // MARK: preview

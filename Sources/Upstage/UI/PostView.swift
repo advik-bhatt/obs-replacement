@@ -261,6 +261,17 @@ struct PostView: View {
                     .font(.caption2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            HStack(spacing: 8) {
+                Button(state.postAuditioning ? "Stop" : "Hear 12 s") {
+                    if state.postAuditioning { state.stopPostAudition() } else { state.auditionPostAudio() }
+                }
+                .disabled(!project.media.hasAudio)
+                .help("Renders a short slice through this chain and plays it")
+                if state.postAuditioning && state.postAuditionPlayer == nil {
+                    ProgressView().controlSize(.small)
+                }
+                Spacer()
+            }
             HStack {
                 Text("Master Gain").font(.caption)
                 Slider(value: Binding(get: { project.masterGainDB },

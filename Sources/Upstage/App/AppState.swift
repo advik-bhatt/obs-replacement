@@ -70,6 +70,10 @@ final class AppState: ObservableObject {
     @Published var postPreviewTime: Double = 0
     var postRenderer: PostRenderer?
     var postPreviewTask: Task<Void, Never>?
+    /// Short processed-audio preview, so a pass can be heard before it is rendered.
+    @Published var postAuditioning = false
+    var postAuditionPlayer: AVAudioPlayer?
+    var postAuditionRenderer: PostRenderer?
 
     private var suppressSync = false
     private var pendingFit: Set<UUID> = []
