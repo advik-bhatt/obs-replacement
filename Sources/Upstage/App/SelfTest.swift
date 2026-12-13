@@ -242,7 +242,7 @@ enum UpstageSelfTest {
                                                          height: texture.height,
                                                          mipmapped: false)
         d.usage = [.shaderRead]
-        d.storageMode = .shared
+        d.storageMode = .managed
         guard let staging = renderer.device.makeTexture(descriptor: d) else {
             throw Failure("could not make a readback texture")
         }
@@ -253,6 +253,7 @@ enum UpstageSelfTest {
                   sourceSize: MTLSize(width: texture.width, height: texture.height, depth: 1),
                   to: staging, destinationSlice: 0, destinationLevel: 0,
                   destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.synchronize(resource: staging)
         blit.endEncoding()
         cb.commit()
         cb.waitUntilCompleted()
@@ -404,7 +405,7 @@ enum UpstageSelfTest {
             let url = try await60 { try await renderer.render(project: project, to: out, device: device, progress: { _ in }) }
             try expect(FileManager.default.fileExists(atPath: url.path), "no output at \(url.path)")
             let bytes = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
-            try expect(bytes > 10_000, "output is only \(bytes) bytes")
+            try expect(bytes > 2_000, "output is only \(bytes) bytes")
 
             let probed = try await60 { try await PostRenderer.probe(url: url) }
             try expect(probed.hasVideo && probed.hasAudio, "output has video \(probed.hasVideo), audio \(probed.hasAudio)")

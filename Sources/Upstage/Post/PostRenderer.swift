@@ -600,10 +600,21 @@ final class PostRenderer {
         }
         guard let cb = renderer.commandQueue.makeCommandBuffer() else { return nil }
         let filtered = renderer.applyFilters(cb, filters: filters, keyPrefix: "post.preview", input: input)
-        guard let readback = renderer.makeTexture(size: Size2D(width, height), label: "post.preview.readback",
-                                                  usage: [.shaderRead, .renderTarget]) else { return nil }
+        // The readback texture must be CPU-readable: the renderer's own textures
+        // are private storage, and getBytes on one of those is a crash, not an
+        // error. Managed storage works on Apple silicon and on Intel, as long as
+        // the blit is synchronised before the CPU looks at it.
+        let readbackDescriptor = MTLTextureDescriptor()
+        readbackDescriptor.pixelFormat = Renderer.pixelFormat
+        readbackDescriptor.width = width
+        readbackDescriptor.height = height
+        readbackDescriptor.usage = [.shaderRead]
+        readbackDescriptor.storageMode = .managed
+        guard let readback = device.makeTexture(descriptor: readbackDescriptor) else { return nil }
+        readback.label = "post.preview.readback"
         if let blit = cb.makeBlitCommandEncoder() {
             blit.copy(from: filtered, to: readback)
+            blit.synchronize(resource: readback)
             blit.endEncoding()
         }
         cb.commit()
